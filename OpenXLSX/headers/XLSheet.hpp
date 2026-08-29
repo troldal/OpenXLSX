@@ -59,6 +59,8 @@ YM      M9  MM    MM MM       MM    MM   d'  `MM.    MM            MM   d'  `MM.
 #include <type_traits>
 #include <variant>
 #include <vector>       // std::vector< std::string_view >
+#include <unordered_map>       // std::unordered_map
+#include <set>       // std::set
 
 // ===== OpenXLSX Includes ===== //
 #include "OpenXLSX-Exports.hpp"
@@ -1298,6 +1300,12 @@ namespace OpenXLSX
          * @brief fetch a reference to the worksheet tables
          */
         XLTables& tables();
+
+        void setAutoFilter(std::list<std::string> filterColumns,
+                           bool (*filterFunction)(std::unordered_map<std::string, std::string>),
+                           std::string filterBegin = "", std::string filterEnd = "");
+        
+        void deleteAutoFilter();
 
     private:
 

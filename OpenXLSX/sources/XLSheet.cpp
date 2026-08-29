@@ -1884,6 +1884,99 @@ XLTables& XLWorksheet::tables()
     return m_tables;
 }
 
+void XLWorksheet::setAutoFilter(std::list<std::string> filterColumns,
+                           bool (*filterFunction)(std::unordered_map<std::string, std::string>),
+                           std::string filterBegin, std::string filterEnd)
+{
+    if (filterBegin.empty())
+    {
+        filterBegin = "A1";
+    }
+    if (filterEnd.empty())
+    {
+        filterEnd = OpenXLSX::XLCellReference::columnAsString(columnCount()) + std::to_string(rowCount());
+    }
+    OpenXLSX::XLCellReference startCell(filterBegin);
+    OpenXLSX::XLCellReference endCell(filterEnd);
+    if (xmlDocument().document_element().child("sheetPr"))
+    {
+        if (!xmlDocument().document_element().child("sheetPr").attribute("filterMode"))
+        {
+            xmlDocument().document_element().child("sheetPr").append_attribute("filterMode") = "1";
+        }
+    }
+    else
+    {
+        OpenXLSX::XMLNode sheetPrNode = xmlDocument().document_element().prepend_child("sheetPr");
+        sheetPrNode.append_attribute("filterMode") = "1";
+    }
+    std::list<std::string> filterEnabledColumns;
+    for (const auto &column : filterColumns)
+    {
+        unsigned int columnIndex = OpenXLSX::XLCellReference::columnAsNumber(column);
+        if (columnIndex >= startCell.column() && columnIndex <= endCell.column())
+        {
+            filterEnabledColumns.push_back(column);
+        }
+    }
+    OpenXLSX::XMLNode sheetDataNode = xmlDocument().document_element().child("sheetData");
+    std::unordered_map<std::string, std::set<std::string>> columnFilters;
+    for (OpenXLSX::XMLNode node = sheetDataNode.first_child(); node; node = node.next_sibling())
+    {
+        unsigned int rowNumber = node.attribute("r").as_uint();
+        if (rowNumber > startCell.row() && rowNumber <= endCell.row())
+        {
+            std::unordered_map<std::string, std::string> rowData;
+            for (const auto &column : filterEnabledColumns)
+            {
+                rowData[column] = cell(column + std::to_string(rowNumber)).value().getString();
+            }
+            if (!filterFunction(rowData))
+            {
+                node.append_attribute("hidden") = "1";
+            }
+            else
+            {
+                node.remove_attribute("hidden");
+                for (const auto &column : filterEnabledColumns)
+                {
+                    columnFilters[column].insert(rowData[column]);
+                }
+            }
+        }
+    }
+    xmlDocument().document_element().remove_child("autoFilter");
+    OpenXLSX::XMLNode autoFilterNode = xmlDocument().document_element().insert_child_after("autoFilter", sheetDataNode);
+    autoFilterNode.append_attribute("ref") = (filterBegin + ":" + filterEnd).c_str();
+    for (const auto &column : filterEnabledColumns)
+    {
+        OpenXLSX::XMLNode filterColumnNode = autoFilterNode.append_child("filterColumn");
+        filterColumnNode.append_attribute("colId") = std::to_string(OpenXLSX::XLCellReference::columnAsNumber(column) - 1).c_str();
+        OpenXLSX::XMLNode filtersNode = filterColumnNode.append_child("filters");
+        for (const auto &value : columnFilters[column])
+        {
+            OpenXLSX::XMLNode filterNode = filtersNode.append_child("filter");
+            filterNode.append_attribute("val") = value.c_str();
+        }
+    }
+}
+void XLWorksheet::deleteAutoFilter()
+{
+    if (xmlDocument().document_element().child("sheetPr"))
+    {
+        if (xmlDocument().document_element().child("sheetPr").attribute("filterMode"))
+        {
+            xmlDocument().document_element().child("sheetPr").remove_attribute("filterMode");
+        }
+    }
+    OpenXLSX::XMLNode sheetDataNode = xmlDocument().document_element().child("sheetData");
+    for (OpenXLSX::XMLNode node = sheetDataNode.first_child(); node; node = node.next_sibling())
+    {
+        node.remove_attribute("hidden");
+    }
+    xmlDocument().document_element().remove_child("autoFilter");
+}
+
 /**
  * @details perform a pattern matching on getXmlPath for (regex) .*xl/worksheets/sheet([0-9]*)\.xml$ and extract the numeric part \1
  */
